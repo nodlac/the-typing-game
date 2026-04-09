@@ -405,7 +405,7 @@ CREATE TABLE vim_commands (
   -- Samples
   custom_samples = {
     github = {},
-    local = {}
+    local_paths = {}
   }
 }
 ```

@@ -13,7 +13,7 @@ TheTypingGame.config = {
   show_session_stats = false,
   custom_samples = {
     github = {},
-    local = {},
+    local_paths = {},
   },
 }
 

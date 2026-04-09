@@ -277,7 +277,7 @@ require('the-typing-game').setup({
   -- Custom samples
   custom_samples = {
     github = {},                  -- { 'owner/repo', 'path' }
-    local = {},                   -- { '~/path/to/snippets' }
+    local_paths = {},             -- { '~/path/to/snippets' }
   },
 })
 ```
