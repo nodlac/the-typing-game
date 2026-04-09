@@ -76,7 +76,13 @@ function TheTypingGame.execute(args)
     local game_name = args[2]
     local tier = args[3]
     if game_name then
-      require("the_typing_game.games." .. game_name).start(tier)
+      local game_name_clean = game_name:gsub("-", "_")
+      local ok, game = pcall(require, "the_typing_game.games." .. game_name_clean)
+      if ok and game and game.start then
+        game.start(tier)
+      else
+        vim.api.nvim_echo({ { "Unknown game: " .. game_name, "ErrorMsg" } }, true, {})
+      end
     end
   elseif cmd == "leaderboard" then
     require("the_typing_game.ui.leaderboard").open()
