@@ -7,20 +7,15 @@ Runner.state = {
   start_time = nil,
   timer = nil,
   ref_buffer = nil,
-  ref_window = nil,
   type_buffer = nil,
-  type_window = nil,
-  reference_lines = {},
-  expected_chars = 0,
-  typed_chars = 0,
-  correct_chars = 0,
-  deleted_chars = 0,
+  use_vertical = true,
 }
 
 function Runner.start(language, duration, mode)
   language = language or "typescript"
   duration = duration or 60
 
+  -- Check mode: "vertical" or "horizontal"
   Runner.state = {
     active = true,
     language = language,
@@ -28,14 +23,8 @@ function Runner.start(language, duration, mode)
     start_time = vim.fn.localtime(),
     timer = nil,
     ref_buffer = nil,
-    ref_window = nil,
     type_buffer = nil,
-    type_window = nil,
-    reference_lines = {},
-    expected_chars = 0,
-    typed_chars = 0,
-    correct_chars = 0,
-    deleted_chars = 0,
+    use_vertical = (mode ~= "horizontal"),
   }
 
   local samples = require("the_typing_game.code_samples.loader")
@@ -47,81 +36,64 @@ function Runner.start(language, duration, mode)
   end
 
   local start_line = samples.get_logical_start(all_lines)
-  Runner.state.reference_lines = vim.list_slice(all_lines, start_line)
+  local ref_lines = vim.list_slice(all_lines, start_line)
 
   Runner.state.expected_chars = 0
-  for _, line in ipairs(Runner.state.reference_lines) do
+  for _, line in ipairs(ref_lines) do
     Runner.state.expected_chars = Runner.state.expected_chars + #line
   end
 
-  Runner.create_split_windows()
+  Runner.create_split_windows(ref_lines)
   Runner.setup_events()
   Runner.start_timer()
 
   vim.api.nvim_exec_autocmds("User", { pattern = "TypingGameTestStart" })
 end
 
-function Runner.create_split_windows()
-  local ref_lines = {}
-  for i, line in ipairs(Runner.state.reference_lines) do
-    ref_lines[#ref_lines + 1] = line
+function Runner.create_split_windows(ref_lines)
+  -- Save original window
+  local orig_win = vim.api.nvim_get_current_win()
+  Runner.state.orig_win = orig_win
+
+  if Runner.state.use_vertical then
+    vim.cmd("50vsplit new")
+  else
+    vim.cmd("split new")
   end
 
-  Runner.state.ref_buffer = vim.api.nvim_create_buf(false, true)
+  local ref_win = vim.api.nvim_get_current_win()
+
+  Runner.state.ref_buffer = vim.api.nvim_get_current_buf()
   vim.api.nvim_buf_set_lines(Runner.state.ref_buffer, 0, -1, false, ref_lines)
   vim.api.nvim_set_option_value("buflisted", false, { buf = Runner.state.ref_buffer })
   vim.api.nvim_set_option_value("modifiable", false, { buf = Runner.state.ref_buffer })
   vim.api.nvim_set_option_value("filetype", Runner.state.language, { buf = Runner.state.ref_buffer })
+  vim.api.nvim_set_option_value("scrollbind", true, { win = ref_win })
 
-  local type_lines = {}
-  Runner.state.type_buffer = vim.api.nvim_create_buf(false, true)
-  vim.api.nvim_buf_set_lines(Runner.state.type_buffer, 0, -1, false, type_lines)
+  if Runner.state.use_vertical then
+    vim.cmd("wincmd h")  -- move to left window
+  else
+    vim.cmd("wincmd j")
+  end
+
+  vim.cmd("enew")
+
+  Runner.state.type_buffer = vim.api.nvim_get_current_buf()
+  vim.api.nvim_buf_set_lines(Runner.state.type_buffer, 0, -1, false, {})
   vim.api.nvim_set_option_value("buflisted", false, { buf = Runner.state.type_buffer })
   vim.api.nvim_set_option_value("modifiable", true, { buf = Runner.state.type_buffer })
   vim.api.nvim_set_option_value("filetype", Runner.state.language, { buf = Runner.state.type_buffer })
 
-  local win_width = math.max(60, vim.o.columns - 10)
-  local win_height = math.min(#Runner.state.reference_lines + 4, vim.o.lines - 10)
+  local type_win = vim.api.nvim_get_current_win()
+  vim.api.nvim_set_option_value("scrollbind", true, { win = type_win })
 
-  local row = math.max(0, (vim.o.lines - win_height) / 2)
+  -- Set up scroll sync between windows
+  Runner.setup_scroll_sync()
 
-  local ref_opts = {
-    relative = "editor",
-    width = win_width,
-    height = win_height,
-    col = 5,
-    row = row,
-    style = "minimal",
-    border = "rounded",
-    title = " " .. Runner.state.language:upper() .. " (reference) ",
-    title_pos = "left",
-  }
+  -- Add title to reference window
+  vim.api.nvim_win_set_var(ref_win, "typing_game_title", 1)
+  vim.api.nvim_buf_set_name(ref_buffer, "[Reference] " .. Runner.state.language:upper())
 
-  Runner.state.ref_window = vim.api.nvim_open_win(Runner.state.ref_buffer, true, ref_opts)
-  vim.api.nvim_set_option_value("winhl", "Normal:Normal", { win = Runner.state.ref_window })
-  vim.api.nvim_set_option_value("cursorline", false, { win = Runner.state.ref_window })
-  vim.api.nvim_set_option_value("scrolloff", 0, { win = Runner.state.ref_window })
-  vim.api.nvim_set_option_value("sidescrolloff", 0, { win = Runner.state.ref_window })
-
-  local type_opts = {
-    relative = "editor",
-    width = win_width,
-    height = win_height,
-    col = win_width + 15,
-    row = row,
-    style = "minimal",
-    border = "rounded",
-    title = " TYPE HERE ",
-    title_pos = "left",
-  }
-
-  Runner.state.type_window = vim.api.nvim_open_win(Runner.state.type_buffer, true, type_opts)
-  vim.api.nvim_set_option_value("winhl", "Normal:Normal", { win = Runner.state.type_window })
-  vim.api.nvim_set_option_value("cursorline", true, { win = Runner.state.type_window })
-  vim.api.nvim_set_option_value("scrolloff", 0, { win = Runner.state.type_window })
-  vim.api.nvim_set_option_value("sidescrolloff", 0, { win = Runner.state.type_window })
-
-  vim.api.nvim_set_current_win(Runner.state.type_window)
   vim.cmd("startinsert!")
 
   vim.api.nvim_create_user_command("TypingGameTestQuit", function()
@@ -129,14 +101,71 @@ function Runner.create_split_windows()
   end, {})
 
   Runner.add_quit_keymaps()
+  Runner.add_window_title()
+end
+
+function Runner.add_window_title()
+  -- Add header line to reference buffer
+  local ref_lines = vim.api.nvim_buf_get_lines(Runner.state.ref_buffer, 0, -1, false)
+  local header = {
+    "━━━━━━━━━���━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+    "  TYPE THIS CODE (reference) - " .. Runner.state.language:upper(),
+    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+  }
+
+  for i = #header, 1, -1 do
+    table.insert(ref_lines, 1, header[i])
+  end
+
+  vim.api.nvim_buf_set_lines(Runner.state.ref_buffer, 0, -1, false, ref_lines)
+  vim.api.nvim_set_option_value("modifiable", false, { buf = Runner.state.ref_buffer })
+
+  -- Add header to typing buffer
+  local type_lines = vim.api.nvim_buf_get_lines(Runner.state.type_buffer, 0, -1, false)
+  local type_header = {
+    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+    "  TYPE HERE - " .. Runner.state.language:upper() .. " - " .. Runner.state.duration .. "s",
+    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+  }
+
+  for i = #type_header, 1, -1 do
+    table.insert(type_lines, 1, type_header[i])
+  end
+
+  vim.api.nvim_buf_set_lines(Runner.state.type_buffer, 0, -1, false, type_lines)
+end
+
+function Runner.setup_scroll_sync()
+  Runner.state.scroll_augroup = vim.api.nvim_create_augroup("TypingGameScrollSync", { clear = true })
+
+  for _, win in ipairs(vim.api.nvim_list_wins()) do
+    if vim.api.nvim_win_is_valid(win) then
+      vim.api.nvim_create_autocmd("WinScrolled", {
+        group = Runner.state.scroll_augroup,
+        callback = function(opts)
+          if not Runner.state.active then
+            return
+          end
+          local winids = vim.api.nvim_list_wins()
+          for _, w in ipairs(winids) do
+            if w ~= opts.window and vim.api.nvim_win_is_valid(w) then
+              local scroll_row = vim.fn.winline(w)
+              pcall(vim.api.nvim_win_set_cursor, w, { scroll_row, 0 })
+            end
+          end
+        end,
+      })
+    end
+  end
 end
 
 function Runner.add_quit_keymaps()
-  vim.api.nvim_buf_set_keymap(Runner.state.type_buffer, "n", "q", ":TypingGameTestQuit<CR>", { noremap = true, buffer = true })
-  vim.api.nvim_buf_set_keymap(Runner.state.type_buffer, "n", "<Esc>", ":TypingGameTestQuit<CR>", { noremap = true, buffer = true })
-  vim.api.nvim_buf_set_keymap(Runner.state.type_buffer, "n", "<C-c>", ":TypingGameTestQuit<CR>", { noremap = true, buffer = true })
-  vim.api.nvim_buf_set_keymap(Runner.state.type_buffer, "i", "<Esc>", "<Esc>:TypingGameTestQuit<CR>", { noremap = true, buffer = true })
-  vim.api.nvim_buf_set_keymap(Runner.state.type_buffer, "i", "<C-c>", "<Esc>:TypingGameTestQuit<CR>", { noremap = true, buffer = true })
+  -- Use vim.keymap.set which supports buffer option properly
+  vim.keymap.set("n", "q", ":TypingGameTestQuit<CR>", { noremap = true, buffer = Runner.state.type_buffer })
+  vim.keymap.set("n", "<Esc>", ":TypingGameTestQuit<CR>", { noremap = true, buffer = Runner.state.type_buffer })
+  vim.keymap.set("n", "<C-c>", ":TypingGameTestQuit<CR>", { noremap = true, buffer = Runner.state.type_buffer })
+  vim.keymap.set("i", "<Esc>", "<Esc>:TypingGameTestQuit<CR>", { noremap = true, buffer = Runner.state.type_buffer })
+  vim.keymap.set("i", "<C-c>", "<Esc>:TypingGameTestQuit<CR>", { noremap = true, buffer = Runner.state.type_buffer })
 end
 
 function Runner.setup_events()
@@ -181,32 +210,40 @@ function Runner.quit(save)
     Runner.state.timer = nil
   end
 
+  if Runner.state.scroll_augroup then
+    vim.api.nvim_del_augroup_by_id(Runner.state.scroll_augroup)
+    Runner.state.scroll_augroup = nil
+  end
+
   if Runner.state.augroup then
     vim.api.nvim_del_augroup_by_id(Runner.state.augroup)
     Runner.state.augroup = nil
   end
 
-  if Runner.state.ref_window and vim.api.nvim_win_is_valid(Runner.state.ref_window) then
-    vim.api.nvim_win_close(Runner.state.ref_window, true)
-    Runner.state.ref_window = nil
+  vim.cmd("stopinsert!")
+
+  -- Close the test windows and return to original
+  local wins = vim.api.nvim_list_wins()
+  for _, win in ipairs(wins) do
+    if vim.api.nvim_win_is_valid(win) then
+      local buf = vim.api.nvim_win_get_buf(win)
+      if buf == Runner.state.ref_buffer or buf == Runner.state.type_buffer then
+        vim.api.nvim_win_close(win, true)
+      end
+    end
   end
 
-  if Runner.state.type_window and vim.api.nvim_win_is_valid(Runner.state.type_window) then
-    vim.api.nvim_win_close(Runner.state.type_window, true)
-    Runner.state.type_window = nil
-  end
-
+  -- Delete buffers
   if Runner.state.ref_buffer and vim.api.nvim_buf_is_valid(Runner.state.ref_buffer) then
     vim.api.nvim_buf_delete(Runner.state.ref_buffer, { force = true })
-    Runner.state.ref_buffer = nil
   end
-
   if Runner.state.type_buffer and vim.api.nvim_buf_is_valid(Runner.state.type_buffer) then
     vim.api.nvim_buf_delete(Runner.state.type_buffer, { force = true })
-    Runner.state.type_buffer = nil
   end
 
-  vim.cmd("stopinsert!")
+  if Runner.state.orig_win and vim.api.nvim_win_is_valid(Runner.state.orig_win) then
+    vim.api.nvim_set_current_win(Runner.state.orig_win)
+  end
 
   if save then
     Runner.show_results()
@@ -234,17 +271,15 @@ function Runner.show_results()
     "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
     "",
     "  Language:       " .. Runner.state.language:upper(),
-    "  Duration:       " .. duration .. "s",
-    "  Characters:     " .. Runner.state.typed_chars .. " typed",
-    "  Expected:       " .. Runner.state.expected_chars .. " chars",
+    "  Duration:      " .. duration .. "s",
+    "  Characters:    " .. Runner.state.typed_chars .. " typed",
+    "  Expected:      " .. Runner.state.expected_chars .. " chars",
     "",
-    "  CPM:            " .. string.format("%.2f", cpm),
-    "  WPM:            " .. string.format("%.2f", wpm),
-    "  Accuracy:       " .. string.format("%.1f%%", accuracy),
+    "  CPM:           " .. string.format("%.2f", cpm),
+    "  WPM:           " .. string.format("%.2f", wpm),
+    "  Accuracy:      " .. string.format("%.1f%%", accuracy),
     "",
     "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
-    "  Press any key to close...",
-    "",
   }
 
   local buf = vim.api.nvim_create_buf(false, true)
