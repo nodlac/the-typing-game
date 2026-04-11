@@ -136,27 +136,15 @@ function Runner.add_window_title()
 end
 
 function Runner.setup_scroll_sync()
-  Runner.state.scroll_augroup = vim.api.nvim_create_augroup("TypingGameScrollSync", { clear = true })
-
-  for _, win in ipairs(vim.api.nvim_list_wins()) do
-    if vim.api.nvim_win_is_valid(win) then
-      vim.api.nvim_create_autocmd("WinScrolled", {
-        group = Runner.state.scroll_augroup,
-        callback = function(opts)
-          if not Runner.state.active then
-            return
-          end
-          local winids = vim.api.nvim_list_wins()
-          for _, w in ipairs(winids) do
-            if w ~= opts.window and vim.api.nvim_win_is_valid(w) then
-              local scroll_row = vim.fn.winline(w)
-              pcall(vim.api.nvim_win_set_cursor, w, { scroll_row, 0 })
-            end
-          end
-        end,
-      })
+  -- Get both window IDs
+  local wins = vim.api.nvim_list_wins()
+  for _, w in ipairs(wins) do
+    if w ~= vim.api.nvim_get_current_win() then
+      pcall(vim.api.nvim_set_option_value, "scrollbind", true, { win = w })
     end
   end
+  -- And current window
+  pcall(vim.api.nvim_set_option_value, "scrollbind", true, { win = 0 })
 end
 
 function Runner.add_quit_keymaps()
