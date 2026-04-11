@@ -39,10 +39,10 @@ A privacy-first typing practice and analysis tool for Neovim, designed for progr
 ### lazy.nvim
 ```lua
 {
-  "your-name/the-typing-game",
+  "the-typing-game/the-typing-game",
   config = function()
     require("the-typing-game").setup({
-      -- Your config here
+      track_typo_patterns = true,  -- Enable wrong->correct key tracking
     })
   end
 }
@@ -108,6 +108,19 @@ require("the-typing-game").setup({
 - Any data remotely
 
 **Data stays on your machine.** All storage is local (JSON).
+
+## Known Issues / Warnings
+
+### Copy/Paste During Tests
+This plugin does NOT currently block copy/paste during typing tests. For a practice tool where:
+- You can jump between buffers
+- Someone could paste the entire reference text and copy it back
+- This isn't suited for competitive leaderboards without anti-cheat
+
+**Mitigation ideas for future:**
+- Use a truly isolated buffer (no access to other buffers)
+- Track paste events and invalidate scores
+- Use a scratch buffer that can't access the buffer list
 
 ## License
 
