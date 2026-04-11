@@ -1,5 +1,5 @@
 return {
-  "the-typing-game/the-typing-game",
+  dir = "/home/behemoth/projects/the-typing-game",
   lazy = true,
   version = "0.1.0",
   cmd = { "TypingGame" },
